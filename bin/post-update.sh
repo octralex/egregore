@@ -224,6 +224,18 @@ if [ "$address_updated" = true ]; then
   MIGRATED=1
 fi
 
+# --- Migration: keep Antigravity GEMINI.md aligned with AGENTS.md ---
+if [ -f "$SCRIPT_DIR/bin/agy-render-spec.mjs" ] && [ -f "$SCRIPT_DIR/AGENTS.md" ] && command -v node >/dev/null 2>&1; then
+  if ! node "$SCRIPT_DIR/bin/agy-render-spec.mjs" --check >/dev/null 2>&1; then
+    if node "$SCRIPT_DIR/bin/agy-render-spec.mjs" >/dev/null 2>&1; then
+      echo "  ✓ Refreshed GEMINI.md from AGENTS.md"
+      MIGRATED=1
+    else
+      echo "  ! Could not refresh GEMINI.md. Run: node bin/agy-render-spec.mjs" >&2
+    fi
+  fi
+fi
+
 # --- Future migrations go here ---
 # Each migration should:
 # 1. Check if it needs to run (idempotent guard)

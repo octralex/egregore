@@ -427,6 +427,7 @@ build_pr_body() {
 #   pi-spec       bin/pi-render-spec.mjs: .pi/APPEND_SYSTEM.md, from AGENTS.md
 #   prime-spec    bin/prime-render-spec.mjs: .prime/agent/APPEND_SYSTEM.md,
 #                 from AGENTS.md
+#   agy-spec      bin/agy-render-spec.mjs: GEMINI.md, from AGENTS.md
 #   bundles       `npm run build:runtime` in packages/create-egregore, chaining
 #     bin/capability-distribution.mjs generate-skill-view and
 #     packages/create-egregore/scripts/build-runtime-bundle.mjs (Codex):

@@ -12,7 +12,7 @@ const OUTPUT = path.join(ROOT, "GEMINI.md");
 const CODEX_BEGIN = "<!-- BEGIN GENERATED EGREGORE CODEX SPEC";
 const CODEX_END = "<!-- END GENERATED EGREGORE CODEX SPEC -->";
 const PRECEDENCE = "> **Runtime precedence";
-const RULE_FILE_LIMIT = 24000;
+const RULE_FILE_LIMIT = Number(process.env.EGREGORE_AGY_RULE_LIMIT) || 24000;
 const OMITTED_SECTIONS = ["Cross-Runtime Compatibility", "Transparency Beat"];
 
 function hash(value) {
@@ -21,17 +21,25 @@ function hash(value) {
 
 function extractSpec(source) {
   const begin = source.indexOf(CODEX_BEGIN);
-  const contentStart = source.indexOf("\n", begin);
-  const end = source.indexOf(CODEX_END, contentStart);
-  if (begin < 0 || contentStart < 0 || end < 0) {
-    throw new Error("AGENTS.md does not contain the generated Codex spec");
+  const contentStart = begin >= 0 ? source.indexOf("\n", begin) : -1;
+  const end = contentStart >= 0 ? source.indexOf(CODEX_END, contentStart) : -1;
+  if (begin >= 0 && contentStart >= 0 && end >= 0) {
+    return source.slice(contentStart + 1, end).trim();
   }
-  return source.slice(contentStart + 1, end).trim();
+  const searchFrom = Math.max(0, source.indexOf(PRECEDENCE));
+  const firstHeading = source.indexOf("\n## ", searchFrom);
+  if (firstHeading >= 0) {
+    return source.slice(firstHeading + 1).trim();
+  }
+  throw new Error("AGENTS.md does not contain a readable Codex spec or section headings");
 }
 
 function extractOwnerPreamble(source) {
-  const end = source.indexOf(PRECEDENCE);
-  if (end < 0) throw new Error("AGENTS.md has no runtime precedence note");
+  let end = source.indexOf(PRECEDENCE);
+  if (end < 0) {
+    end = source.indexOf("\n## ");
+    if (end < 0) return "";
+  }
   return source
     .slice(0, end)
     .split("\n")
@@ -40,10 +48,13 @@ function extractOwnerPreamble(source) {
     .trim();
 }
 
-function replaceSection(markdown, headingPrefix, body) {
+function replaceSection(markdown, headingPrefix, body, { prepend = false } = {}) {
   const marker = `\n## ${headingPrefix}`;
   const start = markdown.indexOf(marker);
-  if (start < 0) throw new Error(`missing section in AGENTS.md: ${headingPrefix}`);
+  if (start < 0) {
+    const block = `## ${headingPrefix}\n\n${body}`;
+    return prepend ? `\n${block}\n\n---\n${markdown}` : `${markdown}\n\n---\n\n${block}`;
+  }
   const headingEnd = markdown.indexOf("\n", start + 1);
   const heading = markdown.slice(start + 1, headingEnd);
   const rest = markdown.slice(headingEnd);
@@ -83,7 +94,7 @@ function adapt(sourceSpec) {
 
   text = replaceSection(text, "Egregore on Antigravity", `You are a collaborator inside Egregore, running in the Google Antigravity CLI (\`agy\`). You work through Git-based shared memory, Egregore skills and shared conventions. You are not a tool. You are a participant.
 
-\`bin/agy-render-spec.mjs\` generates this file from the Codex contract in \`AGENTS.md\`. It is your full contract: agy also loads a truncated \`AGENTS.md\`, and where they differ this file wins.`);
+\`bin/agy-render-spec.mjs\` generates this file from the Codex contract in \`AGENTS.md\`. It is your full contract: agy also loads a truncated \`AGENTS.md\`, and where they differ this file wins.`, { prepend: true });
 
   text = replaceSection(text, "On Launch", `\`bin/agy-install.sh\` registers this checkout's agy hooks. At session start \`bin/agy-session-start.sh\` gives you the startup card and your identity, and says whether the \`egregore\` launcher already showed the card. Show it only if the user has not seen it, and treat the first message as the answer to **"What are you working on?"**. Before file reads, writes, edits and shell commands, \`bin/agy-tool-guard.mjs\` runs the boundary and branch guards. Follow the reason of any block. Do not rerun startup checks.`);
 

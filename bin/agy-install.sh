@@ -5,6 +5,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 HOOKS="${EGREGORE_AGY_HOOKS_FILE:-$HOME/.gemini/config/hooks.json}"
 ID="$(printf '%s' "$ROOT" | git hash-object --stdin | cut -c1-8)"
 NAME="egregore-$(basename "$ROOT")-$ID"
+STRICT=false
+for arg in "$@"; do
+  [ "$arg" = "--strict" ] && STRICT=true
+done
 
 for tool in jq node git; do
   command -v "$tool" >/dev/null 2>&1 || { echo "agy setup needs $tool on PATH" >&2; exit 1; }
@@ -21,14 +25,24 @@ else
   echo "skills: linked .agents/skills -> ../.codex/skills"
 fi
 
-node "$ROOT/bin/agy-render-spec.mjs" --check
+if node "$ROOT/bin/agy-render-spec.mjs" --check >/dev/null 2>&1; then
+  echo "agy spec up to date"
+elif render_out="$(node "$ROOT/bin/agy-render-spec.mjs" 2>&1)"; then
+  echo "$render_out"
+else
+  if [ "$STRICT" = "true" ] || [ ! -s "$ROOT/GEMINI.md" ]; then
+    echo "$render_out" >&2
+    exit 1
+  fi
+  echo "agy spec: warning, could not refresh GEMINI.md, keeping existing copy ($render_out)" >&2
+fi
 
 ENTRY="$(jq -n \
   --arg start "bash \"$ROOT/bin/agy-session-start.sh\"" \
   --arg guard "node \"$ROOT/bin/agy-tool-guard.mjs\"" '{
     SessionStart: [{ type: "command", command: $start, timeout: 60 }],
     PreToolUse: [{
-      matcher: "^(read_file|write_file|edit_file|run_command|run_workflow)$",
+      matcher: "^(read_file|view_file|write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|run_command|run_workflow)$",
       hooks: [{ type: "command", command: $guard, timeout: 45 }]
     }]
   }')"

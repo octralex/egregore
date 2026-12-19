@@ -117,7 +117,18 @@ jq -e --arg p "$FAKE_REAL/work/draft.txt" 'select(.tool_name == "Write" and .too
 guard "$FAKE_REAL" edit_file "{\"Path\": \"$FAKE_REAL/a.md\", \"Target\": \"old\", \"Replacement\": \"new\"}" >/dev/null
 jq -e 'select(.tool_name == "Edit" and .tool_input.old_string == "old" and .tool_input.new_string == "new")' "$FAKE/boundary.log" >/dev/null \
   || fail "edit_file reaches the guards as Edit"
-pass "write_file and edit_file are checked as Write and Edit"
+guard "$FAKE_REAL" edit_file "{\"Path\": \"$FAKE_REAL/b.md\", \"Edits\": [{\"Target\": \"t1\", \"Replacement\": \"r1\"}, {\"Target\": \"t2\", \"Replacement\": \"r2\"}]}" >/dev/null
+jq -e 'select(.tool_name == "Edit" and .tool_input.old_string == "t2" and .tool_input.new_string == "r2")' "$FAKE/boundary.log" >/dev/null \
+  || fail "edit_file batch Edits reach the guards"
+[ "$(guard "$FAKE_REAL" view_file "{\"AbsolutePath\": \"$FAKE_REAL/blocked/x.md\"}" | jq -r .decision)" = deny ] \
+  || fail "view_file alias is guarded as Read"
+guard "$FAKE_REAL" write_to_file "{\"TargetFile\": \"$FAKE_REAL/c.md\", \"CodeContent\": \"ok\"}" >/dev/null
+jq -e --arg p "$FAKE_REAL/c.md" 'select(.tool_name == "Write" and .tool_input.file_path == $p and .tool_input.content == "ok")' "$FAKE/boundary.log" >/dev/null \
+  || fail "write_to_file alias reaches the guards as Write"
+guard "$FAKE_REAL" replace_file_content "{\"TargetFile\": \"$FAKE_REAL/d.md\", \"TargetContent\": \"x\", \"ReplacementContent\": \"y\"}" >/dev/null
+jq -e --arg p "$FAKE_REAL/d.md" 'select(.tool_name == "Edit" and .tool_input.file_path == $p and .tool_input.old_string == "x" and .tool_input.new_string == "y")' "$FAKE/boundary.log" >/dev/null \
+  || fail "replace_file_content alias reaches the guards as Edit"
+pass "write_file, edit_file (single and batch) and alias tools are guarded"
 
 result="$(guard "$FAKE_REAL" run_command '{"CommandLine": "cat blocked.txt"}')"
 [ "$(jq -r .decision <<< "$result")" = deny ] || fail "a blocked command is denied"
@@ -184,5 +195,26 @@ jq -e --arg root "$ROOT" '
   || fail "the installer registers both hooks for this checkout"
 [ -L "$ROOT/.agents/skills" ] || fail "the installer links .agents/skills"
 pass "the installer registers the hooks once and keeps other entries"
+
+STALE="$TMP/stale"
+mkdir -p "$STALE/bin" "$STALE/.codex/skills"
+cp "$ROOT/bin/agy-install.sh" "$ROOT/bin/agy-render-spec.mjs" "$STALE/bin/"
+cp "$ROOT/AGENTS.md" "$STALE/"
+[ -f "$ROOT/GEMINI.instance.md" ] && cp "$ROOT/GEMINI.instance.md" "$STALE/"
+printf 'stale content\n' > "$STALE/GEMINI.md"
+EGREGORE_AGY_HOOKS_FILE="$TMP/stale-hooks.json" bash "$STALE/bin/agy-install.sh" >/dev/null
+node "$STALE/bin/agy-render-spec.mjs" --check >/dev/null || fail "installer auto-refreshes stale GEMINI.md"
+printf '# Minimal\n\n## Custom Section\n\nSome guidance.\n' > "$STALE/AGENTS.md"
+node "$STALE/bin/agy-render-spec.mjs" >/dev/null || fail "renderer survives renamed/missing upstream sections"
+grep -qF "bin/agy-session-start.sh" "$STALE/GEMINI.md" || fail "fallback render preserves Antigravity contract"
+printf 'not a markdown protocol\n' > "$STALE/AGENTS.md"
+before_fallback="$(cat "$STALE/GEMINI.md")"
+EGREGORE_AGY_HOOKS_FILE="$TMP/stale-hooks.json" bash "$STALE/bin/agy-install.sh" >/dev/null 2>&1 \
+  || fail "installer keeps existing GEMINI.md when render fails"
+[ "$(cat "$STALE/GEMINI.md")" = "$before_fallback" ] || fail "failed refresh does not clobber existing GEMINI.md"
+if EGREGORE_AGY_HOOKS_FILE="$TMP/stale-hooks.json" bash "$STALE/bin/agy-install.sh" --strict >/dev/null 2>&1; then
+  fail "strict installer fails when refresh fails"
+fi
+pass "installer auto-refreshes stale specs and survives upstream heading drift"
 
 echo "agy runtime adapter: $PASS passed"

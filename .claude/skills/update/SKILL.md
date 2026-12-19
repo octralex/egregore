@@ -122,6 +122,7 @@ if [ '{in_worktree}' = "true" ]; then
       || git -C '{main_dir}' checkout upstream/main -- AGENTS.md .codex/spec-manifest.json 2>/dev/null || true
     [ -f '{main_dir}/bin/pi-render-spec.mjs' ] && node '{main_dir}/bin/pi-render-spec.mjs' 2>/dev/null || true
     [ -f '{main_dir}/bin/prime-render-spec.mjs' ] && node '{main_dir}/bin/prime-render-spec.mjs' 2>/dev/null || true
+    [ -f '{main_dir}/bin/agy-render-spec.mjs' ] && node '{main_dir}/bin/agy-render-spec.mjs' 2>/dev/null || true
   else
     git -C '{main_dir}' checkout upstream/main -- AGENTS.md .codex/spec-manifest.json 2>/dev/null || true
   fi
@@ -170,6 +171,7 @@ if [ '{in_worktree}' = "false" ]; then
       || git checkout upstream/main -- AGENTS.md .codex/spec-manifest.json 2>/dev/null || true
     [ -f bin/pi-render-spec.mjs ] && bash bin/node-run.sh bin/pi-render-spec.mjs 2>/dev/null || true
     [ -f bin/prime-render-spec.mjs ] && bash bin/node-run.sh bin/prime-render-spec.mjs 2>/dev/null || true
+    [ -f bin/agy-render-spec.mjs ] && bash bin/node-run.sh bin/agy-render-spec.mjs 2>/dev/null || true
   else
     git checkout upstream/main -- AGENTS.md .codex/spec-manifest.json 2>/dev/null || true
   fi
@@ -194,7 +196,7 @@ fi
 ```
 
 **Framework paths synced:** `bin/`, `egregore_runtime/`, `.claude/commands/`, `.claude/skills/`, `.claude/hooks/`, `.claude/context/`, `.claude/agents/`, `.pi/`, `.prime/`, `loom/`, `CLAUDE.md`, `skills/`
-**Regenerated:** `AGENTS.md` + `.codex/spec-manifest.json` via `bin/codex-render-spec.mjs`, `.pi/APPEND_SYSTEM.md` + `.pi/spec-manifest.json` via `bin/pi-render-spec.mjs`, `.prime/agent/APPEND_SYSTEM.md` + `.prime/agent/spec-manifest.json` via `bin/prime-render-spec.mjs`, then generated Codex adapter skills via `bin/codex-sync-skills.sh`, so all derived harnesses stay aligned with `CLAUDE.md` and the canonical skills.
+**Regenerated:** `AGENTS.md` + `.codex/spec-manifest.json` via `bin/codex-render-spec.mjs`, `.pi/APPEND_SYSTEM.md` + `.pi/spec-manifest.json` via `bin/pi-render-spec.mjs`, `.prime/agent/APPEND_SYSTEM.md` + `.prime/agent/spec-manifest.json` via `bin/prime-render-spec.mjs`, `GEMINI.md` via `bin/agy-render-spec.mjs`, then generated Codex adapter skills via `bin/codex-sync-skills.sh`, so all derived harnesses stay aligned with `CLAUDE.md` and the canonical skills.
 **Never touched:** `egregore.json`, `.env`, `memory/`, `.egregore-state.json`, `.mcp.json` — except one migration: `bin/post-update.sh` rewrites a Connected `api_url` that still names the hosted API's retired October 2026 origin, and stages only that change for the update commit. It replaces only the address text, byte for byte, and keeps the file's mode and line endings. It leaves the file as is, with a warning, when it is a link, missing, unreadable, set aside by a sparse checkout, or Local in either the committed or the working copy, or when its `api_url` is escaped or repeated.
 **Org-owned skills:** names in `egregore.json` → `owned_skills[]` are restored from the org's committed state after the overlay (`bin/restore-owned-skills.sh`) — upstream never overwrites them; collisions are reported instead.
 
@@ -233,8 +235,9 @@ if [ '{in_worktree}' = "true" ]; then
   # Commit on base branch in main repo (.codex/skills/ carries the
   # regenerated adapters)
   git -C '{main_dir}' add -A .claude/ .pi/ .prime/ bin/ loom/ CLAUDE.md skills/ AGENTS.md .codex/spec-manifest.json .codex/skills/ 2>/dev/null
-  # Older upstreams lack the Runtime core; a missing pathspec would abort the add.
+  # Older upstreams lack the Runtime core or Antigravity spec; a missing pathspec would abort the add.
   [ ! -e '{main_dir}/egregore_runtime' ] || git -C '{main_dir}' add -A -- egregore_runtime/ 2>/dev/null
+  [ ! -e '{main_dir}/GEMINI.md' ] || git -C '{main_dir}' add -A -- GEMINI.md 2>/dev/null
   if ! git -C '{main_dir}' diff --cached --quiet 2>/dev/null; then
     EGREGORE_FRAMEWORK_UPDATE=1 git -C '{main_dir}' commit -m "Update Egregore framework from upstream"
     git -C '{main_dir}' push origin '{base}' --quiet 2>/dev/null || true
@@ -257,6 +260,7 @@ For the non-worktree case:
 if [ '{in_worktree}' = "false" ]; then
   git add -A .claude/ .pi/ .prime/ bin/ loom/ CLAUDE.md skills/ AGENTS.md .codex/spec-manifest.json 2>/dev/null
   [ ! -e egregore_runtime ] || git add -A -- egregore_runtime/ 2>/dev/null
+  [ ! -e GEMINI.md ] || git add -A -- GEMINI.md 2>/dev/null
   if ! git diff --cached --quiet 2>/dev/null; then
     EGREGORE_FRAMEWORK_UPDATE=1 git commit -m "Update Egregore framework from upstream"
     git push origin '{base}' --quiet 2>/dev/null || true

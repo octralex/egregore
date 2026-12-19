@@ -11,20 +11,58 @@ const ROOT_GIT = path.join(ROOT, ".git");
 const GUARDS = [".claude/hooks/boundary-check.sh", ".claude/hooks/branch-guard.sh"];
 const GUARD_TIMEOUT_MS = Number(process.env.EGREGORE_AGY_GUARD_TIMEOUT_MS) || 20000;
 
+function firstString(obj, keys) {
+  for (const key of keys) {
+    if (typeof obj[key] === "string" && obj[key] !== "") return obj[key];
+  }
+  return "";
+}
+
+function readTool(args, cwd) {
+  return [["Read", { file_path: absolute(firstString(args, ["Path", "AbsolutePath", "TargetFile", "path", "file_path"]), cwd) }]];
+}
+
+function writeTool(args, cwd) {
+  return [["Write", {
+    file_path: absolute(firstString(args, ["Path", "TargetFile", "AbsolutePath", "path", "file_path"]), cwd),
+    content: String(args.Content ?? args.CodeContent ?? args.content ?? ""),
+  }]];
+}
+
+function editTool(args, cwd) {
+  const file_path = absolute(firstString(args, ["Path", "TargetFile", "AbsolutePath", "path", "file_path"]), cwd);
+  const batches = Array.isArray(args.Edits) ? args.Edits : Array.isArray(args.ReplacementChunks) ? args.ReplacementChunks : null;
+  if (batches && batches.length > 0) {
+    return batches.map((item) => ["Edit", {
+      file_path,
+      old_string: String(item?.Target ?? item?.TargetContent ?? item?.old_string ?? ""),
+      new_string: String(item?.Replacement ?? item?.ReplacementContent ?? item?.new_string ?? ""),
+    }]);
+  }
+  return [["Edit", {
+    file_path,
+    old_string: String(args.Target ?? args.TargetContent ?? args.old_string ?? ""),
+    new_string: String(args.Replacement ?? args.ReplacementContent ?? args.new_string ?? ""),
+  }]];
+}
+
 const TOOLS = {
-  read_file: (args, cwd) => [["Read", { file_path: absolute(args.Path, cwd) }]],
-  write_file: (args, cwd) => [["Write", { file_path: absolute(args.Path, cwd), content: String(args.Content ?? "") }]],
-  edit_file: (args, cwd) => [["Edit", {
-    file_path: absolute(args.Path, cwd),
-    old_string: String(args.Target ?? ""),
-    new_string: String(args.Replacement ?? ""),
-  }]],
-  run_command: (args) => [["Bash", { command: String(args.CommandLine ?? "") }]],
+  read_file: readTool,
+  view_file: readTool,
+  write_file: writeTool,
+  write_to_file: writeTool,
+  edit_file: editTool,
+  replace_file_content: editTool,
+  multi_replace_file_content: editTool,
+  run_command: (args) => [["Bash", { command: String(args.CommandLine ?? args.commandLine ?? args.command ?? "") }]],
   run_workflow: (args, cwd) => {
-    const workflowCwd = args.Cwd ? absolute(args.Cwd, cwd) : cwd;
+    const rawCwd = firstString(args, ["Cwd", "cwd"]);
+    const workflowCwd = rawCwd ? absolute(rawCwd, cwd) : cwd;
     const checks = [["Read", { file_path: workflowCwd }]];
-    if (args.ScriptPath) checks.push(["Read", { file_path: absolute(args.ScriptPath, workflowCwd) }]);
-    if (args.Script) checks.push(["Bash", { command: String(args.Script) }]);
+    const scriptPath = firstString(args, ["ScriptPath", "scriptPath"]);
+    if (scriptPath) checks.push(["Read", { file_path: absolute(scriptPath, workflowCwd) }]);
+    const script = args.Script ?? args.script;
+    if (script) checks.push(["Bash", { command: String(script) }]);
     return checks;
   },
 };
@@ -122,7 +160,7 @@ function main() {
   if (!projectDir) respond("allow");
 
   const call = payload.toolCall && typeof payload.toolCall === "object" ? payload.toolCall : {};
-  const translate = TOOLS[call.name];
+  const translate = TOOLS[String(call.name ?? "").toLowerCase()];
   if (!translate) respond("allow");
 
   const cwd = typeof payload.cwd === "string" && payload.cwd && fs.existsSync(payload.cwd) ? payload.cwd : projectDir;
